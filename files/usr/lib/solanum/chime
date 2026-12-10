@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+for sound in "$HOME"/.config/solanum/audio/startup.{ogg,oga,wav,flac,mp3}; do
+  [[ ! -f $sound ]] || exec pw-play "$sound"
+done
+mode="$(cat "$(/usr/lib/solanum/config audio mode)")"
+notes="392.00 493.88 587.33 783.99"
+[[ $mode != light ]] || notes="523.25 659.25 783.99 1046.50"
+sound="${XDG_CACHE_HOME:-$HOME/.cache}/solanum/chime-1-$mode.wav"
+if [[ ! -f $sound ]]; then
+  mkdir -p "${sound%/*}"
+  wave="$(awk -v notes="$notes" '
+    function bytes(value, size) {
+      while (size-- > 0) {
+        printf "\\x%02x", value % 256
+        value = int(value / 256)
+      }
+    }
+    BEGIN {
+      rate = 48000
+      count = int(1.8 * rate)
+      pi = atan2(0, -1)
+      n = split(notes, pitch, " ")
+      printf "\\x52\\x49\\x46\\x46"
+      bytes(36 + 2 * count, 4)
+      printf "\\x57\\x41\\x56\\x45\\x66\\x6d\\x74\\x20"
+      bytes(16, 4)
+      bytes(1, 2)
+      bytes(1, 2)
+      bytes(rate, 4)
+      bytes(2 * rate, 4)
+      bytes(2, 2)
+      bytes(16, 2)
+      printf "\\x64\\x61\\x74\\x61"
+      bytes(2 * count, 4)
+      for (i = 0; i < count; i++) {
+        at = i / rate
+        total = 0
+        for (k = 1; k <= n; k++) {
+          local = at - (k - 1) * 0.11
+          if (local < 0)
+            continue
+          rise = local / 0.012
+          if (rise > 1)
+            rise = 1
+          tone = sin(2 * pi * pitch[k] * local) + 0.3 * sin(4 * pi * pitch[k] * local) + 0.1 * sin(6 * pi * pitch[k] * local)
+          total += rise * exp(-3.2 * local) * tone / 1.4
+        }
+        fade = (1.8 - at) / 0.15
+        if (fade > 1)
+          fade = 1
+        if (fade < 0)
+          fade = 0
+        value = total * 0.64 / n * fade * 32767
+        value = value < 0 ? -int(-value + 0.5) : int(value + 0.5)
+        bytes(value < 0 ? value + 65536 : value, 2)
+      }
+    }')"
+  printf "$wave" >"$sound.new"
+  mv "$sound.new" "$sound"
+fi
+exec pw-play "$sound"
