@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+style="$(/usr/lib/solanum/config audio swayosd.css)"
+exec swayosd-server --style "$style"
