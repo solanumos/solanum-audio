@@ -1,0 +1,46 @@
+window#osd {
+  padding: 16px 24px;
+  border: 2px solid {{ fg }};
+  border-radius: 0;
+  background: {{ raise }};
+}
+
+window#osd #container {
+  margin: 8px;
+}
+
+window#osd image,
+window#osd label {
+  color: {{ fg }};
+  font-family: "{{ display }}";
+  font-size: {{ display-size }}px;
+}
+
+window#osd image:disabled {
+  color: {{ fg-2 }};
+}
+
+window#osd progressbar {
+  min-height: 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+window#osd trough {
+  min-height: inherit;
+  border: none;
+  border-radius: 0;
+  background: {{ dim }};
+}
+
+window#osd progress {
+  min-height: inherit;
+  border: none;
+  border-radius: 0;
+  background: {{ fg }};
+}
+
+window#osd progressbar:disabled progress {
+  background: {{ fg-2 }};
+}

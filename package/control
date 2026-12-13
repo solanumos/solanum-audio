@@ -1,0 +1,11 @@
+Package: solanum-audio
+Architecture: all
+Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
+Depends: solanum-desktop, pipewire, pipewire-pulse, pipewire-alsa, wireplumber, pavucontrol, swayosd, pulseaudio-utils, sound-theme-freedesktop
+Section: sound
+Priority: optional
+Homepage: https://github.com/solanumos/solanum-audio
+Description: Sound for Solanum
+ PipeWire with Solanum's settings, the volume, microphone, brightness and media
+ keys, working on the lock screen too, with swayosd's on-screen display in the
+ theme, and a startup chime to turn on.

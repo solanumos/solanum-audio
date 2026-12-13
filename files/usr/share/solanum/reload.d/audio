@@ -1,0 +1,2 @@
+#!/bin/sh
+exec systemctl --user try-restart solanum-osd.service
