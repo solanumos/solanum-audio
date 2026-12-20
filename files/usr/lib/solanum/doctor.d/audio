@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+parts=(pipewire.service wireplumber.service pipewire-pulse.service)
+restart="systemctl --user restart ${parts[*]}"
+
+usage() {
+  echo "usage: audio [fix server]" >&2
+  exit 1
+}
+
+say() {
+  local IFS=$'\t'
+  printf '%s\n' "$*"
+}
+
+answer() {
+  LC_ALL=C timeout 3 pactl info 2>/dev/null || true
+}
+
+server() {
+  local part state down="" failed=""
+  if [[ -n $1 && $1 != *"(on PipeWire "* ]]; then
+    say server desktop warn "PulseAudio plays the sound instead of PipeWire, so Solanum's settings for it do nothing" "sudo apt purge pulseaudio, then log out and in"
+    return 1
+  fi
+  for part in "${parts[@]}"; do
+    state="$(LC_ALL=C timeout 2 systemctl --user is-active "$part" 2>/dev/null)" || true
+    case "$state" in
+      active | activating | reloading) ;;
+      failed) failed="$part" ;;
+      "")
+        say server desktop skip "The sound wasn't looked at: your session's systemd doesn't answer"
+        return 1
+        ;;
+      *) down="${down:-${part%.service}}" ;;
+    esac
+  done
+  if [[ -n $failed ]]; then
+    say server desktop skip "The sound waits for $failed, which has failed"
+  elif [[ -n $down ]]; then
+    say server desktop fail "There's no sound: $down isn't running" "$restart" "Start the sound again"
+  elif [[ -z $1 ]]; then
+    say server desktop fail "There's no sound: PipeWire is running, but doesn't answer" "$restart" "Start the sound again"
+  else
+    return 0
+  fi
+  return 1
+}
+
+look() {
+  local told
+  told="$(answer)"
+  server "$told" || true
+}
+
+again() {
+  local why
+  systemctl --user reset-failed "${parts[@]}" 2>/dev/null || true
+  why="$(systemctl --user restart "${parts[@]}" 2>&1)" || {
+    echo "${why%%$'\n'*}" >&2
+    return 1
+  }
+  for _ in {1..20}; do
+    [[ -z $(answer) ]] || return 0
+    sleep 0.5
+  done
+  echo "PipeWire started again, but doesn't answer" >&2
+  return 1
+}
+
+case "${1:-}" in
+  "") look ;;
+  fix)
+    case "${2:-}" in
+      server) again ;;
+      *) usage ;;
+    esac
+    ;;
+  *) usage ;;
+esac
