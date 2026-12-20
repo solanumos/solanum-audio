@@ -5,7 +5,7 @@ parts=(pipewire.service wireplumber.service pipewire-pulse.service)
 restart="systemctl --user restart ${parts[*]}"
 
 usage() {
-  echo "usage: audio [fix server]" >&2
+  echo "usage: audio [fix server|output]" >&2
   exit 1
 }
 
@@ -16,6 +16,12 @@ say() {
 
 answer() {
   LC_ALL=C timeout 3 pactl info 2>/dev/null || true
+}
+
+sink() {
+  local name
+  name="$(sed -n 's/^Default Sink: //p' <<<"$1")"
+  [[ -z $name || $name == auto_null || $name == @* ]] || printf '%s\n' "$name"
 }
 
 server() {
@@ -48,24 +54,61 @@ server() {
   return 1
 }
 
+cards() {
+  [[ $(cat /proc/asound/cards 2>/dev/null) == *"["* ]]
+}
+
+level() {
+  local node=@DEFAULT_AUDIO_SINK@ facts name volume
+  volume="$(LC_ALL=C timeout 2 wpctl get-volume "$node" 2>/dev/null)" || return 0
+  facts="$(LC_ALL=C timeout 2 wpctl inspect "$node" 2>/dev/null)" || true
+  name="$(sed -n 's/^.*node\.description = "\(.*\)"$/\1/p' <<<"$facts" | tr -d '[:cntrl:]')"
+  name="${name:-this computer}"
+  if [[ $volume == *MUTED* ]]; then
+    say output hardware skip "The sound is muted ($name)" "The mute key turns it on again, as does Settings' Sound page"
+  elif [[ $volume == "Volume: 0.00"* ]]; then
+    say output hardware skip "The sound is turned down to nothing ($name)" "Turn it up in Settings' Sound page"
+  elif [[ $facts == *'api.bluez5.profile = "headset-'* ]]; then
+    say output hardware skip "$name plays in a telephone's quality while its microphone is in use" "Choose another microphone in Settings' Sound page"
+  else
+    say output hardware pass "The sound is on, at $(awk '{ printf "%d", $2 * 100 + 0.5 }' <<<"$volume")% ($name)"
+  fi
+}
+
+output() {
+  if [[ -n $(sink "$1") ]]; then
+    level
+  elif cards; then
+    say output hardware warn "There's no speaker, headphones or screen to play sound on" "Plug them in again; starting the sound again often finds them" "Start the sound again"
+  else
+    say output hardware warn "Linux finds no sound card in this computer" "journalctl -k --grep 'snd|sof|audio' says what it saw as it started"
+  fi
+}
+
 look() {
   local told
   told="$(answer)"
-  server "$told" || true
+  server "$told" || return 0
+  output "$told"
 }
 
 again() {
-  local why
+  local told why
   systemctl --user reset-failed "${parts[@]}" 2>/dev/null || true
   why="$(systemctl --user restart "${parts[@]}" 2>&1)" || {
     echo "${why%%$'\n'*}" >&2
     return 1
   }
+  why="PipeWire started again, but doesn't answer"
   for _ in {1..20}; do
-    [[ -z $(answer) ]] || return 0
+    told="$(answer)"
+    if [[ -n $told ]]; then
+      [[ $1 == output && -z $(sink "$told") ]] || return 0
+      why="PipeWire started again, but still finds nothing to play sound on"
+    fi
     sleep 0.5
   done
-  echo "PipeWire started again, but doesn't answer" >&2
+  echo "$why" >&2
   return 1
 }
 
@@ -73,7 +116,7 @@ case "${1:-}" in
   "") look ;;
   fix)
     case "${2:-}" in
-      server) again ;;
+      server | output) again "$2" ;;
       *) usage ;;
     esac
     ;;
