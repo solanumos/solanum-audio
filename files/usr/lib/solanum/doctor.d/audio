@@ -59,25 +59,25 @@ cards() {
 }
 
 level() {
-  local node=@DEFAULT_AUDIO_SINK@ facts name volume
+  local node="$1" id="$2" what="$3" key="$4" facts name volume
   volume="$(LC_ALL=C timeout 2 wpctl get-volume "$node" 2>/dev/null)" || return 0
   facts="$(LC_ALL=C timeout 2 wpctl inspect "$node" 2>/dev/null)" || true
   name="$(sed -n 's/^.*node\.description = "\(.*\)"$/\1/p' <<<"$facts" | tr -d '[:cntrl:]')"
   name="${name:-this computer}"
   if [[ $volume == *MUTED* ]]; then
-    say output hardware skip "The sound is muted ($name)" "The mute key turns it on again, as does Settings' Sound page"
+    say "$id" hardware skip "$what is muted ($name)" "The $key turns it on again, as does Settings' Sound page"
   elif [[ $volume == "Volume: 0.00"* ]]; then
-    say output hardware skip "The sound is turned down to nothing ($name)" "Turn it up in Settings' Sound page"
-  elif [[ $facts == *'api.bluez5.profile = "headset-'* ]]; then
-    say output hardware skip "$name plays in a telephone's quality while its microphone is in use" "Choose another microphone in Settings' Sound page"
+    say "$id" hardware skip "$what is turned down to nothing ($name)" "Turn it up in Settings' Sound page"
+  elif [[ $facts == *'api.bluez5.profile = "headset-'* && $id == output ]]; then
+    say "$id" hardware skip "$name plays in a telephone's quality while its microphone is in use" "Choose another microphone in Settings' Sound page"
   else
-    say output hardware pass "The sound is on, at $(awk '{ printf "%d", $2 * 100 + 0.5 }' <<<"$volume")% ($name)"
+    say "$id" hardware pass "$what is on, at $(awk '{ printf "%d", $2 * 100 + 0.5 }' <<<"$volume")% ($name)"
   fi
 }
 
 output() {
   if [[ -n $(sink "$1") ]]; then
-    level
+    level @DEFAULT_AUDIO_SINK@ output "The sound" "mute key"
   elif cards; then
     say output hardware warn "There's no speaker, headphones or screen to play sound on" "Plug them in again; starting the sound again often finds them" "Start the sound again"
   else
@@ -90,6 +90,7 @@ look() {
   told="$(answer)"
   server "$told" || return 0
   output "$told"
+  level @DEFAULT_AUDIO_SOURCE@ microphone "The microphone" "microphone key"
 }
 
 again() {
