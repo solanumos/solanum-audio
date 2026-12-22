@@ -2,7 +2,7 @@
 set -euo pipefail
 
 style="$(/usr/lib/solanum/config audio swayosd.css)"
-exec 3< <(exec swayosd-server --style "$style" 2>&1)
+exec 3< <(GSK_RENDERER="${GSK_RENDERER:-cairo}" exec swayosd-server --style "$style" 2>&1)
 server=$!
 while IFS= read -r line <&3; do
   printf '%s\n' "$line" >&2
