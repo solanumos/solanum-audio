@@ -13,7 +13,7 @@ window#osd image,
 window#osd label {
   color: {{ fg }};
   font-family: "{{ display }}";
-  font-size: {{ display-size }}px;
+  font-size: {{ display-size_pt }}pt;
 }
 
 window#osd image:disabled {
