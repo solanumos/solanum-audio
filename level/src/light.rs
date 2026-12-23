@@ -5,6 +5,7 @@ use solanum_common::run::Limit;
 use crate::level::Now;
 
 const PROGRAM: &str = "brightnessctl";
+const IDLE: &str = "solanum-idle";
 const PATIENCE: u64 = 3;
 
 pub struct Light {
@@ -14,6 +15,7 @@ pub struct Light {
 }
 
 pub fn read() -> Result<Light, String> {
+    let _ = Limit::secs(PATIENCE).capture(IDLE, &["undim"]);
     let output = Limit::secs(PATIENCE)
         .english()
         .capture(PROGRAM, &["-m", "-c", "backlight"])
