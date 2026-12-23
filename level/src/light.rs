@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use solanum_common::run::Limit;
 
 use crate::level::Now;
@@ -5,13 +7,13 @@ use crate::level::Now;
 const PROGRAM: &str = "brightnessctl";
 const PATIENCE: u64 = 3;
 
-struct Light {
+pub struct Light {
     device: String,
     now: i64,
     top: i64,
 }
 
-fn light() -> Result<Light, String> {
+pub fn read() -> Result<Light, String> {
     let output = Limit::secs(PATIENCE)
         .english()
         .capture(PROGRAM, &["-m", "-c", "backlight"])
@@ -29,22 +31,35 @@ fn light() -> Result<Light, String> {
     }
 }
 
-pub fn read() -> Result<Now, String> {
-    let light = light()?;
-    Ok(Now {
-        percent: ((light.now * 200 + light.top) / (light.top * 2)) as i32,
-        muted: false,
-    })
-}
+impl Light {
+    pub fn level(&self) -> Now {
+        Now {
+            percent: ((self.now * 200 + self.top) / (self.top * 2)) as i32,
+            muted: false,
+        }
+    }
 
-pub fn set(percent: i32) -> Result<(), String> {
-    let light = light()?;
-    let value = ((i64::from(percent) * light.top + 50) / 100).max(1);
-    let value = value.to_string();
-    let args = ["-q", "-c", "backlight", "-d", &light.device, "set", &value];
-    match Limit::secs(PATIENCE).english().capture(PROGRAM, &args) {
-        Ok(output) if output.ok() => Ok(()),
-        Ok(output) => Err(format!("{PROGRAM}: {}", output.errors().trim())),
-        Err(error) => Err(format!("{PROGRAM}: {error}")),
+    pub fn toward(&self, percent: i32) -> Light {
+        let wanted = (i64::from(percent) * self.top + 50) / 100;
+        let now = match percent.cmp(&self.level().percent) {
+            Ordering::Greater => wanted.max(self.now + 1),
+            Ordering::Less => wanted.min(self.now - 1),
+            Ordering::Equal => self.now,
+        };
+        Light {
+            device: self.device.clone(),
+            now: now.clamp(1, self.top),
+            top: self.top,
+        }
+    }
+
+    pub fn set(&self) -> Result<(), String> {
+        let value = self.now.to_string();
+        let args = ["-q", "-c", "backlight", "-d", &self.device, "set", &value];
+        match Limit::secs(PATIENCE).english().capture(PROGRAM, &args) {
+            Ok(output) if output.ok() => Ok(()),
+            Ok(output) => Err(format!("{PROGRAM}: {}", output.errors().trim())),
+            Err(error) => Err(format!("{PROGRAM}: {error}")),
+        }
     }
 }

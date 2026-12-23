@@ -1,7 +1,13 @@
 use crate::ask::{Ask, Change, What};
-use crate::{light, sound};
+use crate::light::{self, Light};
+use crate::sound;
 
 const FULL: i32 = 100;
+
+enum Next {
+    Light(Light),
+    Sound(Now, Now),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Now {
@@ -54,16 +60,35 @@ fn against(change: Change, now: Now, least: i32) -> i32 {
     }
 }
 
+fn asked(asks: &[Ask], was: Now, least: i32) -> (Now, i32) {
+    let (mut now, mut end) = (was, 0);
+    for ask in asks {
+        end = against(ask.change, now, least);
+        now = next(now, ask.change, least);
+    }
+    (now, end)
+}
+
 pub fn change(asks: &[Ask], told: impl FnOnce(Level)) -> Result<(), String> {
     let Some(what) = asks.first().map(|ask| ask.what) else {
         return Ok(());
     };
-    let read = match what {
-        What::Brightness => light::read(),
-        what => sound::read(what),
+    let done = match what {
+        What::Brightness => light::read().map(|light| {
+            let (now, end) = asked(asks, light.level(), what.least());
+            let next = light.toward(now.percent);
+            let same = next.level() == light.level();
+            let down = now.percent < light.level().percent;
+            let end = if same && down { -1 } else { end };
+            (next.level(), same, end, Next::Light(next))
+        }),
+        what => sound::read(what).map(|was| {
+            let (now, end) = asked(asks, was, what.least());
+            (now, now == was, end, Next::Sound(was, now))
+        }),
     };
-    let was = match read {
-        Ok(was) => was,
+    let (now, same, end, next) = match done {
+        Ok(done) => done,
         Err(why) => {
             told(Level {
                 what,
@@ -73,22 +98,14 @@ pub fn change(asks: &[Ask], told: impl FnOnce(Level)) -> Result<(), String> {
             return Err(why);
         }
     };
-    let mut now = was;
-    let mut end = 0;
-    for ask in asks {
-        end = against(ask.change, now, what.least());
-        now = next(now, ask.change, what.least());
-    }
     told(Level {
         what,
         now: Some(now),
-        against: if now == was { end } else { 0 },
+        against: if same { end } else { 0 },
     });
-    if now == was {
-        return Ok(());
-    }
-    match what {
-        What::Brightness => light::set(now.percent),
-        what => sound::set(what, was, now),
+    match next {
+        _ if same => Ok(()),
+        Next::Light(light) => light.set(),
+        Next::Sound(was, now) => sound::set(what, was, now),
     }
 }
