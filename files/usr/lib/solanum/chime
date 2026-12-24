@@ -8,7 +8,7 @@ mode="$(cat "$(/usr/lib/solanum/config audio mode)")"
 notes="392.00 493.88 587.33 783.99"
 [[ $mode != light ]] || notes="523.25 659.25 783.99 1046.50"
 sound="${XDG_CACHE_HOME:-$HOME/.cache}/solanum/chime-1-$mode.wav"
-if [[ ! -f $sound ]]; then
+if [[ ! -s $sound ]]; then
   mkdir -p "${sound%/*}"
   wave="$(awk -v notes="$notes" '
     function bytes(value, size) {
