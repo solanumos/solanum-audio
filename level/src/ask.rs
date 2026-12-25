@@ -38,8 +38,9 @@ impl What {
 
     pub fn missing(self) -> &'static str {
         match self {
-            What::Volume | What::Microphone => "None",
-            What::Brightness => "Fixed",
+            What::Volume => "No speaker",
+            What::Microphone => "No microphone",
+            What::Brightness => "Screen can't dim",
         }
     }
 }

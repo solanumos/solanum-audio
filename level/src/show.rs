@@ -15,7 +15,7 @@ use solanum_common::theme::{Colour, Theme};
 use solanum_common::words::t;
 
 use crate::ask::{Ask, What};
-use crate::level::{self, Level};
+use crate::level::{self, Level, Now};
 use crate::one::Waiting;
 
 const MUTED: &str = "Muted";
@@ -96,9 +96,16 @@ fn focused() -> Option<String> {
 
 fn words(size: u32) -> i32 {
     let long = |word: &str| t(word, &[]).chars().count();
-    let line = |what: &What| long(what.title()) + 1 + long(MUTED).max(long(what.missing()));
+    let line = |what: &What| (long(what.title()) + 1 + long(MUTED)).max(long(what.missing()));
     let letters = What::ALL.iter().map(line).max().unwrap_or(0);
     letters as i32 * (size * ADVANCE / GRID as u32) as i32
+}
+
+fn value(now: Now) -> String {
+    match now.muted {
+        true => t(MUTED, &[]),
+        false => format!("{}%", now.percent),
+    }
 }
 
 fn tell(post: &Mutex<Post>, level: Level) {
@@ -228,18 +235,20 @@ impl Program for Show {
         let start = LINE + self.grown(SIDE);
         let top = LINE + self.grown(ABOVE);
         let lit = self.colours.lit;
-        let title = t(level.what.title(), &[]);
+        let title = match level.now {
+            Some(_) => level.what.title(),
+            None => level.what.missing(),
+        };
+        let title = t(title, &[]);
         let (width, _) = canvas.measure(Face::Display, self.size, &title);
         let x = self.along(start, width);
         canvas.text(Face::Display, self.size, x, top, &title, lit);
-        let (value, colour) = match level.now {
-            None => (t(level.what.missing(), &[]), self.colours.quiet),
-            Some(now) if now.muted => (t(MUTED, &[]), lit),
-            Some(now) => (format!("{}%", now.percent), lit),
-        };
-        let (width, _) = canvas.measure(Face::Display, self.size, &value);
-        let x = self.along(whole.width - start - width, width);
-        canvas.text(Face::Display, self.size, x, top, &value, colour);
+        if let Some(now) = level.now {
+            let value = value(now);
+            let (width, _) = canvas.measure(Face::Display, self.size, &value);
+            let x = self.along(whole.width - start - width, width);
+            canvas.text(Face::Display, self.size, x, top, &value, lit);
+        }
         let row = top + self.grown(TEXT) + self.grown(BETWEEN);
         self.blocks(canvas, &level, start + self.pushed * self.grown(UNIT), row);
     }
