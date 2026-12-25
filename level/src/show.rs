@@ -1,6 +1,6 @@
 use std::env;
 use std::io;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use solanum_common::log;
 use solanum_common::pixels::{
     self, Act, Canvas, Edge, Face, Layer, Place, Program, Rect, Screen, Sender, Surface, Tone,
 };
-use solanum_common::run::Limit;
+use solanum_common::run::{self, Limit};
 use solanum_common::sway::Sway;
 use solanum_common::theme::{Colour, Theme};
 use solanum_common::words::t;
@@ -21,6 +21,7 @@ use crate::one::Waiting;
 const MUTED: &str = "Muted";
 const STAY: Duration = Duration::from_millis(1500);
 const BUMP: Duration = Duration::from_millis(80);
+const SETTLED: Duration = Duration::from_millis(300);
 const TRIES: usize = 500;
 const PAUSE: Duration = Duration::from_millis(10);
 const LETTERS: f64 = 22.0;
@@ -108,6 +109,21 @@ fn value(now: Now) -> String {
     }
 }
 
+fn aloud(level: Level) {
+    let me = unsafe { libc::geteuid() }.to_string();
+    let reads = Limit::secs(1).capture("pgrep", &["-xu", &me, "orca"]);
+    if !reads.is_ok_and(|output| output.ok()) {
+        return;
+    }
+    let words = match level.now {
+        Some(now) => format!("{} {}", t(level.what.title(), &[]), value(now)),
+        None => t(level.what.missing(), &[]),
+    };
+    if let Err(error) = run::detach("spd-say", &["--", &words]) {
+        log::warn(format_args!("the level can't be read aloud: {error}"));
+    }
+}
+
 fn tell(post: &Mutex<Post>, level: Level) {
     match &mut *post.lock().unwrap_or_else(PoisonError::into_inner) {
         Post::Kept(kept) => *kept = Some(level),
@@ -119,18 +135,31 @@ fn tell(post: &Mutex<Post>, level: Level) {
 
 fn work(asks: Asks, post: &Mutex<Post>) {
     let mut held = vec![asks.first];
+    let mut unsaid = None;
     loop {
         let count = held.len();
         while let Some(first) = held.first().copied() {
             let same = held.iter().take_while(|ask| ask.what == first.what).count();
             let these: Vec<Ask> = held.drain(..same).collect();
-            if let Err(why) = level::change(&these, |level| tell(post, level)) {
+            let told = |level| {
+                unsaid = Some(level);
+                tell(post, level);
+            };
+            if let Err(why) = level::change(&these, told) {
                 log::warn(why);
             }
         }
         asks.waiting.done(count);
-        let Ok(next) = asks.more.recv() else {
-            return;
+        let next = match asks.more.recv_timeout(SETTLED) {
+            Ok(next) => next,
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {
+                unsaid.take().into_iter().for_each(aloud);
+                let Ok(next) = asks.more.recv() else {
+                    return;
+                };
+                next
+            }
         };
         held.push(next);
         held.extend(asks.more.try_iter());
